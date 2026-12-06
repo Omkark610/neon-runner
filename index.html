@@ -563,6 +563,43 @@
     .hud-box.combo-box .h-val { color: var(--pink); }
     .hud-box.coin-box .h-val { color: var(--gold); }
 
+    .flying-hud-item {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 34px;
+      height: 34px;
+      pointer-events: none;
+      z-index: 45;
+      transform: translate(-50%, -50%);
+      will-change: transform, opacity;
+      filter: drop-shadow(0 0 10px rgba(255, 215, 0, 0.85));
+    }
+
+    .flying-hud-item.heart {
+      filter: brightness(0.75) saturate(1.45) hue-rotate(-8deg) drop-shadow(0 0 12px rgba(20, 143, 77, 0.95));
+    }
+
+    @keyframes hudPopGold {
+      0% { transform: scale(1); box-shadow: 0 0 0 rgba(245, 197, 66, 0); }
+      45% { transform: scale(1.16); border-color: #ffd700; box-shadow: 0 0 22px rgba(245, 197, 66, 0.85); }
+      100% { transform: scale(1); box-shadow: 0 0 0 rgba(245, 197, 66, 0); }
+    }
+
+    @keyframes hudPopHealth {
+      0% { transform: scale(1); box-shadow: 0 0 0 rgba(20, 143, 77, 0); }
+      45% { transform: scale(1.14); border-color: #2ecc71; box-shadow: 0 0 24px rgba(46, 204, 113, 0.9); }
+      100% { transform: scale(1); box-shadow: 0 0 0 rgba(20, 143, 77, 0); }
+    }
+
+    .hud-box.coin-box.hud-pop-gold {
+      animation: hudPopGold 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .hud-box.health-box.hud-pop-health {
+      animation: hudPopHealth 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
     /* Health Bar HUD */
     .health-box {
       min-width: 168px;
@@ -1189,10 +1226,10 @@
       <div class="controls-grid">
         <div class="info-card">
           <h3>🥽 Quest 3 VR &amp; AR Controls</h3>
-          <div class="kbd-row"><span>Switch Lanes</span><strong>Shift Head Left / Right</strong></div>
-          <div class="kbd-row"><span>Jump / Crouch</span><strong>Vertical Lift / Duck</strong></div>
+          <div class="kbd-row"><span>Move Left / Right</span><strong>Controller Joystick ← / →</strong></div>
+          <div class="kbd-row"><span>Speed Up / Down</span><strong>Controller Joystick ↑ / ↓</strong></div>
+          <div class="kbd-row"><span>Jump / Crouch</span><strong>A/X or Trigger • B/Y or Grip</strong></div>
           <div class="kbd-row"><span>AR Passthrough</span><strong>Uses Quest 3 Cameras</strong></div>
-          <div class="kbd-row"><span>Safe Play</span><strong>Stay stationary in guardian</strong></div>
         </div>
         <div class="info-card">
           <h3>⌨️ Desktop Keyboard</h3>
@@ -1328,7 +1365,7 @@
               <option value="1">2. NeonPulse Sound Design</option>
               <option value="2">3. Horizon — Verzand</option>
               <option value="3">4. Neon Blades</option>
-              <option value="4">5. Forever Young (96 BPM)</option>
+              <option value="4" selected>5. Forever Young (96 BPM)</option>
               <option value="5">6. Hyron — Eidunn</option>
             </select>
             <div class="music-controls-row">
@@ -1516,8 +1553,9 @@
         totalJumps: 0,
         totalSlides: 0,
         intensity: 'cardio',
+        foreverYoungDefaultApplied: true,
         settings: {
-          selectedTrack: 0,
+          selectedTrack: 4,
           musicVol: 0.65,
           sfxVol: 0.80,
           muteMusic: false,
@@ -1535,11 +1573,16 @@
           const raw = localStorage.getItem(STORAGE_KEY);
           if (!raw) return JSON.parse(JSON.stringify(defaultData));
           const parsed = JSON.parse(raw);
-          return {
+          const merged = {
             ...defaultData,
             ...parsed,
             settings: { ...defaultData.settings, ...(parsed.settings || {}) }
           };
+          if (!parsed.foreverYoungDefaultApplied) {
+            merged.settings.selectedTrack = 4;
+            merged.foreverYoungDefaultApplied = true;
+          }
+          return merged;
         } catch (e) {
           return JSON.parse(JSON.stringify(defaultData));
         }
@@ -1962,7 +2005,10 @@
           neutralY: 1.6,
           lastLaneSwitch: 0,
           lastVertAction: 0,
-          laneLatched: 0
+          lastSpeedAdjust: 0,
+          laneLatched: 0,
+          stickLatchedX: {},
+          prevBtns: {}
         }
       };
 
@@ -2368,8 +2414,8 @@
         return group;
       }
 
-      // Rich Gold Coins
-      const coinGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.12, 18);
+      // Rich Gold Coins (reduced size)
+      const coinGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.08, 18);
       const coinMat = new THREE.MeshStandardMaterial({
         color: GOLD_COLOR,
         emissive: 0xd49b00,
@@ -2378,8 +2424,8 @@
         roughness: 0.14
       });
 
-      // Helpful Energy Orbs & Power-Ups = BLUE (with online game sprites)
-      const orbGeo = new THREE.OctahedronGeometry(0.48, 1);
+      // Helpful Energy Orbs & Power-Ups = BLUE (reduced size)
+      const orbGeo = new THREE.OctahedronGeometry(0.30, 1);
       const orbMat = new THREE.MeshStandardMaterial({
         color: POWER_BLUE,
         emissive: 0x0066cc,
@@ -2387,7 +2433,7 @@
         metalness: 0.35,
         roughness: 0.2
       });
-      const powerupGeo = new THREE.IcosahedronGeometry(0.62, 0);
+      const powerupGeo = new THREE.IcosahedronGeometry(0.38, 0);
 
       const POWERUP_META = {
         magnet: { color: POWER_BLUE, label: 'Magnet', spriteKey: 'magnet', duration: 9 },
@@ -2409,6 +2455,8 @@
         return sp;
       }
 
+      const flyingHudItems = [];
+
       function spawnCollectible(kind, lane, zPos, yPos = 1.05, powerType = null) {
         let mesh;
         if (kind === 'coin') {
@@ -2416,22 +2464,22 @@
           const disc = new THREE.Mesh(coinGeo, coinMat);
           disc.rotation.z = Math.PI / 2;
           mesh.add(disc);
-          const coinSp = createSpriteBadge('coin', 0xffe45e, 0.72);
-          coinSp.position.y = 0.02;
+          const coinSp = createSpriteBadge('coin', 0xffe45e, 0.44);
+          coinSp.position.y = 0.01;
           mesh.add(coinSp);
         } else if (kind === 'heart') {
           mesh = new THREE.Group();
           const h3d = new THREE.Mesh(heartGeo, heartMat);
-          h3d.scale.setScalar(1.08);
+          h3d.scale.setScalar(0.65);
           addNeonEdges(h3d, 0x1e8449);
           mesh.add(h3d);
-          const heartSp = createSpriteBadge('heart', 0x117a3f, 0.92);
-          heartSp.position.set(0, 0.05, 0.16);
+          const heartSp = createSpriteBadge('heart', 0x117a3f, 0.56);
+          heartSp.position.set(0, 0.03, 0.10);
           mesh.add(heartSp);
         } else if (kind === 'orb') {
           mesh = new THREE.Group();
           mesh.add(new THREE.Mesh(orbGeo, orbMat));
-          mesh.add(createSpriteBadge('orb', POWER_BLUE_GLOW, 0.85));
+          mesh.add(createSpriteBadge('orb', POWER_BLUE_GLOW, 0.52));
         } else {
           const info = POWERUP_META[powerType];
           mesh = new THREE.Group();
@@ -2441,16 +2489,90 @@
           );
           mesh.add(cage);
           const glowHalo = new THREE.Mesh(
-            new THREE.RingGeometry(0.55, 0.68, 20),
+            new THREE.RingGeometry(0.34, 0.42, 20),
             new THREE.MeshBasicMaterial({ color: POWER_BLUE_GLOW, side: THREE.DoubleSide, transparent: true, opacity: 0.7 })
           );
           mesh.add(glowHalo);
-          mesh.add(createSpriteBadge(info.spriteKey, 0x7dd3fc, 0.92));
+          mesh.add(createSpriteBadge(info.spriteKey, 0x7dd3fc, 0.56));
         }
         mesh.position.set(LANES[lane], yPos, zPos);
         mesh.userData = { kind, lane, powerType, baseY: yPos };
         scene.add(mesh);
         activeCollectibles.push(mesh);
+      }
+
+      function triggerHudBoxPop(selector, className) {
+        const box = document.querySelector(selector);
+        if (!box) return;
+        box.classList.remove(className);
+        void box.offsetWidth;
+        box.classList.add(className);
+        clearTimeout(box._popTimer);
+        box._popTimer = setTimeout(() => box.classList.remove(className), 380);
+      }
+
+      function animateCollectibleToHud(collectibleMesh, kind) {
+        if (state.inVR || state.inAR) {
+          scene.remove(collectibleMesh);
+          playerRig.add(collectibleMesh);
+          const localStart = playerRig.worldToLocal(collectibleMesh.position.clone());
+          collectibleMesh.position.copy(localStart);
+          const targetLocal = kind === 'heart'
+            ? new THREE.Vector3(-0.34, 2.38, -2.35)
+            : new THREE.Vector3(0.30, 2.15, -2.35);
+          flyingHudItems.push({
+            mesh: collectibleMesh,
+            start: localStart,
+            target: targetLocal,
+            elapsed: 0,
+            duration: kind === 'heart' ? 0.48 : 0.40
+          });
+          return;
+        }
+
+        const proj = collectibleMesh.position.clone().project(camera);
+        const startX = (proj.x * 0.5 + 0.5) * window.innerWidth;
+        const startY = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+        scene.remove(collectibleMesh);
+
+        const targetSelector = kind === 'heart' ? '.hud-box.health-box' : '.hud-box.coin-box';
+        const targetEl = document.querySelector(targetSelector);
+        if (!targetEl) return;
+        const rect = targetEl.getBoundingClientRect();
+        const endX = rect.left + rect.width * 0.5;
+        const endY = rect.top + rect.height * 0.5;
+
+        const el = document.createElement('img');
+        el.src = kind === 'heart' ? SPRITE_URLS.heart : SPRITE_URLS.coin;
+        el.alt = kind;
+        el.className = kind === 'heart' ? 'flying-hud-item heart' : 'flying-hud-item';
+        document.body.appendChild(el);
+
+        const duration = kind === 'heart' ? 500 : 420;
+        const t0 = performance.now();
+        const arcLift = Math.min(90, Math.abs(endY - startY) * 0.28 + 30);
+
+        function step(nowMs) {
+          const p = Math.min(1, (nowMs - t0) / duration);
+          const ease = 1 - Math.pow(1 - p, 3);
+          const curX = startX + (endX - startX) * ease;
+          const curY = startY + (endY - startY) * ease - Math.sin(p * Math.PI) * arcLift;
+          const scale = kind === 'heart' ? (1.15 - 0.45 * ease) : (1.0 - 0.35 * ease);
+          const rot = p * (kind === 'coin' ? 360 : 18);
+          el.style.transform = `translate(${curX}px, ${curY}px) translate(-50%, -50%) scale(${scale}) rotate(${rot}deg)`;
+          el.style.opacity = p > 0.85 ? String(1 - (p - 0.85) / 0.15) : '1';
+          if (p < 1) {
+            requestAnimationFrame(step);
+          } else {
+            el.remove();
+            if (kind === 'heart') {
+              triggerHudBoxPop('.hud-box.health-box', 'hud-pop-health');
+            } else {
+              triggerHudBoxPop('.hud-box.coin-box', 'hud-pop-gold');
+            }
+          }
+        }
+        requestAnimationFrame(step);
       }
 
       function spawnWave() {
@@ -2505,6 +2627,8 @@
         activeObstacles.length = 0;
         activeCollectibles.forEach(c => scene.remove(c));
         activeCollectibles.length = 0;
+        flyingHudItems.forEach(item => playerRig.remove(item.mesh));
+        flyingHudItems.length = 0;
       }
 
       /* =====================================================================
@@ -2686,26 +2810,55 @@
 
         const session = renderer.xr.getSession();
         if (session && session.inputSources) {
-          for (const src of session.inputSources) {
-            if (!src.gamepad) continue;
+          session.inputSources.forEach((src, idx) => {
+            if (!src.gamepad) return;
+            const handKey = src.handedness || ('ctrl_' + idx);
             const axes = src.gamepad.axes || [];
             const btns = src.gamepad.buttons || [];
-            if ((s.seatedMode || s.gestureMode) && btns[0] && btns[0].pressed && nowMs - state.vrCalib.lastVertAction > vertCooldown) {
+
+            // Meta Quest controller buttons: A/X (4) or Trigger (0) = Jump, B/Y (5) or Grip (1) = Crouch/Slide
+            const jumpPressed = Boolean((btns[4] && btns[4].pressed) || (btns[0] && btns[0].pressed));
+            const crouchPressed = Boolean((btns[5] && btns[5].pressed) || (btns[1] && btns[1].pressed));
+            const prevJump = Boolean(state.vrCalib.prevBtns[handKey + '_jump']);
+            const prevCrouch = Boolean(state.vrCalib.prevBtns[handKey + '_crouch']);
+
+            if (jumpPressed && !prevJump) {
               triggerJump(1);
               state.vrCalib.lastVertAction = nowMs;
             }
-            if ((s.seatedMode || s.gestureMode) && btns[1] && btns[1].pressed && nowMs - state.vrCalib.lastVertAction > vertCooldown) {
+            if (crouchPressed && !prevCrouch) {
               triggerSlide();
               state.vrCalib.lastVertAction = nowMs;
             }
-            // Thumbstick Y adjusts speed in VR/AR, Thumbstick X switches lanes
-            if (axes.length >= 4 && nowMs - state.vrCalib.lastLaneSwitch > laneCooldown) {
-              if (axes[2] < -0.65) { moveLane(-1); state.vrCalib.lastLaneSwitch = nowMs; }
-              else if (axes[2] > 0.65) { moveLane(1); state.vrCalib.lastLaneSwitch = nowMs; }
-              else if (axes[3] < -0.75) { adjustSpeed(0.1); state.vrCalib.lastLaneSwitch = nowMs; }
-              else if (axes[3] > 0.75) { adjustSpeed(-0.1); state.vrCalib.lastLaneSwitch = nowMs; }
+            state.vrCalib.prevBtns[handKey + '_jump'] = jumpPressed;
+            state.vrCalib.prevBtns[handKey + '_crouch'] = crouchPressed;
+
+            // Meta Quest joystick: Left/Right moves lanes, Up increases speed, Down decreases speed
+            const stickX = axes.length >= 4 ? axes[2] : (axes[0] || 0);
+            const stickY = axes.length >= 4 ? axes[3] : (axes[1] || 0);
+
+            if (Math.abs(stickX) < 0.25) {
+              state.vrCalib.stickLatchedX[handKey] = 0;
+            } else if (stickX < -0.55 && (state.vrCalib.stickLatchedX[handKey] !== -1 || nowMs - state.vrCalib.lastLaneSwitch > 280)) {
+              moveLane(-1);
+              state.vrCalib.stickLatchedX[handKey] = -1;
+              state.vrCalib.lastLaneSwitch = nowMs;
+            } else if (stickX > 0.55 && (state.vrCalib.stickLatchedX[handKey] !== 1 || nowMs - state.vrCalib.lastLaneSwitch > 280)) {
+              moveLane(1);
+              state.vrCalib.stickLatchedX[handKey] = 1;
+              state.vrCalib.lastLaneSwitch = nowMs;
             }
-          }
+
+            if (nowMs - state.vrCalib.lastSpeedAdjust > 240) {
+              if (stickY < -0.55) {
+                adjustSpeed(0.1);
+                state.vrCalib.lastSpeedAdjust = nowMs;
+              } else if (stickY > 0.55) {
+                adjustSpeed(-0.1);
+                state.vrCalib.lastSpeedAdjust = nowMs;
+              }
+            }
+          });
         }
       }
 
@@ -3078,6 +3231,22 @@
         }
         spGeo.attributes.position.needsUpdate = true;
 
+        // Flying VR/AR HUD items (coins & hearts moving to 3D HUD)
+        for (let i = flyingHudItems.length - 1; i >= 0; i--) {
+          const item = flyingHudItems[i];
+          item.elapsed += dt;
+          const p = Math.min(1, item.elapsed / item.duration);
+          const ease = 1 - Math.pow(1 - p, 3);
+          item.mesh.position.lerpVectors(item.start, item.target, ease);
+          item.mesh.position.y += Math.sin(p * Math.PI) * 0.25;
+          item.mesh.rotation.y += 10 * dt;
+          item.mesh.scale.setScalar(Math.max(0.18, 1 - 0.72 * ease));
+          if (p >= 1) {
+            playerRig.remove(item.mesh);
+            flyingHudItems.splice(i, 1);
+          }
+        }
+
         // Burst particles
         for (let i = 0; i < burstPool.length; i++) {
           const p = burstPool[i];
@@ -3313,7 +3482,9 @@
                 state.combo = Math.min(10, 1 + Math.floor(state.comboStreak / 6));
                 state.score += 25 * state.combo * (state.powerups.double > 0 ? 2 : 1);
                 audio.playSfx('coin', state.combo);
-                spawnBurst(c.position.x, c.position.y, c.position.z, GOLD_COLOR, 6);
+                activeCollectibles.splice(i, 1);
+                animateCollectibleToHud(c, 'coin');
+                continue;
               } else if (c.userData.kind === 'heart') {
                 state.health = state.maxHealth;
                 state.score += 100 * state.combo;
@@ -3321,8 +3492,10 @@
                 const hf = document.getElementById('heal-flash');
                 hf.style.opacity = '1';
                 setTimeout(() => { hf.style.opacity = '0'; }, 240);
-                spawnBurst(c.position.x, c.position.y, c.position.z, HEART_DARK_GREEN, 16);
                 showCallout('💚 HEALTH RESTORED 100%!', '#148f4d');
+                activeCollectibles.splice(i, 1);
+                animateCollectibleToHud(c, 'heart');
+                continue;
               } else if (c.userData.kind === 'orb') {
                 state.coins += 3;
                 state.comboStreak += 3;
