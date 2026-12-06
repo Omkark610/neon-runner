@@ -507,13 +507,50 @@
     .status-dot.ready { background: var(--green); box-shadow: 0 0 8px var(--green); }
     .status-dot.unavail { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
 
+    /* Live User Badge (top right) */
+    #live-user-badge {
+      position: fixed;
+      top: 8px;
+      right: 14px;
+      z-index: 30;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(8, 12, 30, 0.82);
+      border: 1px solid rgba(56, 232, 255, 0.32);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      color: var(--text-main);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      pointer-events: none;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    #live-user-badge .live-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #2ecc71;
+      box-shadow: 0 0 8px #2ecc71;
+      flex-shrink: 0;
+    }
+
+    #live-user-count {
+      color: var(--cyan);
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Gameplay HUD */
     #hud {
       position: fixed;
       inset: 0;
       z-index: 10;
       pointer-events: none;
-      padding: 14px 18px;
+      padding: 34px 18px 14px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -1073,6 +1110,10 @@
   <div id="boost-vignette"></div>
   <div id="event-callout"></div>
   <div id="toast"></div>
+  <div id="live-user-badge" aria-live="polite" title="Active open sessions">
+    <span class="live-dot"></span>
+    <span>Live User: <span id="live-user-count">1</span></span>
+  </div>
 
   <!-- GAMEPLAY HUD -->
   <div id="hud" class="hidden">
@@ -3775,11 +3816,129 @@
         renderer.setSize(window.innerWidth, window.innerHeight);
       });
 
+      /* =====================================================================
+         11. LIVE USER PRESENCE COUNTER
+         ===================================================================== */
+      // Optional: set a real-time backend endpoint (e.g. wss://your-server/live-users)
+      // for global cross-device counts. Without a backend URL, tracks active open tabs
+      // in this browser via BroadcastChannel + localStorage heartbeat.
+      const LIVE_USER_WS_URL = '';
+
+      function initLiveUserCounter() {
+        const countEl = document.getElementById('live-user-count');
+        if (!countEl) return;
+
+        const tabId = 'u_' + Math.random().toString(36).slice(2) + '_' + Date.now().toString(36);
+        const STORAGE_TABS_KEY = 'neon_runner_live_tabs_v1';
+        const TTL_MS = 10000;
+        const HEARTBEAT_MS = 3500;
+        let channel = null;
+
+        function setDisplayCount(n) {
+          countEl.textContent = String(Math.max(1, Number(n) || 1));
+        }
+
+        function readTabs() {
+          try {
+            const raw = localStorage.getItem(STORAGE_TABS_KEY);
+            const parsed = raw ? JSON.parse(raw) : {};
+            return (parsed && typeof parsed === 'object') ? parsed : {};
+          } catch (e) {
+            return {};
+          }
+        }
+
+        function writeTabs(tabs) {
+          try {
+            localStorage.setItem(STORAGE_TABS_KEY, JSON.stringify(tabs));
+          } catch (e) {
+            // Ignore storage restrictions
+          }
+        }
+
+        function syncLocalTabs(removeSelf = false) {
+          const now = Date.now();
+          const tabs = readTabs();
+          const active = {};
+          for (const [id, ts] of Object.entries(tabs)) {
+            if (typeof ts === 'number' && now - ts < TTL_MS) {
+              active[id] = ts;
+            }
+          }
+          if (removeSelf) {
+            delete active[tabId];
+          } else {
+            active[tabId] = now;
+          }
+          writeTabs(active);
+          if (!removeSelf) {
+            setDisplayCount(Object.keys(active).length || 1);
+          }
+        }
+
+        if (LIVE_USER_WS_URL && typeof WebSocket !== 'undefined') {
+          try {
+            const ws = new WebSocket(LIVE_USER_WS_URL);
+            ws.addEventListener('message', (ev) => {
+              try {
+                const data = JSON.parse(ev.data);
+                if (typeof data.count === 'number') setDisplayCount(data.count);
+              } catch (e) {
+                const num = parseInt(ev.data, 10);
+                if (!isNaN(num)) setDisplayCount(num);
+              }
+            });
+            ws.addEventListener('error', () => syncLocalTabs(false));
+          } catch (e) {
+            syncLocalTabs(false);
+          }
+        }
+
+        if (typeof BroadcastChannel !== 'undefined') {
+          try {
+            channel = new BroadcastChannel('neon_runner_live_users');
+            channel.addEventListener('message', () => syncLocalTabs(false));
+          } catch (e) {
+            channel = null;
+          }
+        }
+
+        syncLocalTabs(false);
+        if (channel) {
+          try { channel.postMessage({ type: 'join', tabId }); } catch (e) {}
+        }
+
+        const hbTimer = setInterval(() => {
+          syncLocalTabs(false);
+        }, HEARTBEAT_MS);
+
+        window.addEventListener('storage', (e) => {
+          if (e.key === STORAGE_TABS_KEY) {
+            syncLocalTabs(false);
+          }
+        });
+
+        const cleanup = () => {
+          clearInterval(hbTimer);
+          syncLocalTabs(true);
+          if (channel) {
+            try {
+              channel.postMessage({ type: 'leave', tabId });
+              channel.close();
+            } catch (e) {}
+          }
+        };
+
+        window.addEventListener('pagehide', cleanup);
+        window.addEventListener('beforeunload', cleanup);
+      }
+
       // Boot
       window.addEventListener('load', () => {
         refreshHomeStats();
         syncSettingsUI();
         checkWebXRSupport();
+        initLiveUserCounter();
         renderer.setAnimationLoop(animate);
       });
     })();
