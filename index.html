@@ -1125,7 +1125,7 @@
       </div>
 
       <div class="color-legend">
-        <span class="legend-pill"><span class="legend-dot" style="background:var(--red);box-shadow:0 0 8px var(--red);"></span>Red = Hazard (−1 HP &amp; Auto-Dodge)</span>
+        <span class="legend-pill"><span class="legend-dot" style="background:var(--red);box-shadow:0 0 8px var(--red);"></span>Red = Hazard (−10% HP &amp; Auto-Dodge)</span>
         <span class="legend-pill"><span class="legend-dot" style="background:var(--blue-power);box-shadow:0 0 8px var(--blue-power);"></span>Blue = Power-Ups &amp; Boosts</span>
         <span class="legend-pill"><span class="legend-dot" style="background:#0d6b38;box-shadow:0 0 8px #148f4d;"></span>Dark Green Heart = 100% HP</span>
         <span class="legend-pill"><span class="legend-dot" style="background:var(--gold);box-shadow:0 0 8px var(--gold);"></span>Gold = Coins</span>
@@ -3257,8 +3257,8 @@
                     showCallout('SHIELD ABSORBED!', '#1e90ff');
                     continue;
                   } else if (state.invulnFlash <= 0) {
-                    // Reduce health by 1 point & auto-shift player to the safe lane!
-                    state.health = Math.max(0, state.health - 1);
+                    // Reduce health by 10% & auto-shift player to the safe lane!
+                    state.health = Math.max(0, state.health - 10);
                     state.combo = 1;
                     state.comboStreak = 0;
                     state.invulnFlash = 0.55;
@@ -3276,7 +3276,7 @@
                       const safeLane = findSafeLane(state.lane);
                       state.lane = safeLane;
                       updateLaneIndicator();
-                      showCallout(`−1 HP (${state.health}%) • LANE CORRECTED`, '#ff2244');
+                      showCallout(`−10% HP (${state.health}%) • LANE CORRECTED`, '#ff2244');
                     }
                   }
                 }
