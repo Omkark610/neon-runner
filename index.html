@@ -248,6 +248,65 @@
       margin-bottom: 8px;
     }
 
+    .live-pill {
+      position: fixed;
+      top: 16px;
+      right: 20px;
+      z-index: 25;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #6ee7b7;
+      background: rgba(7, 16, 28, 0.86);
+      border: 1px solid rgba(16, 185, 129, 0.48);
+      padding: 7px 14px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 18px rgba(16, 185, 129, 0.22);
+      font-variant-numeric: tabular-nums;
+    }
+
+    @media (max-width: 900px) {
+      #screen-home {
+        padding-top: 56px;
+        align-items: flex-start;
+      }
+      .live-pill {
+        top: 12px;
+        right: 12px;
+      }
+    }
+
+    .live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 10px #22c55e;
+      animation: livePulse 1.6s ease-in-out infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes livePulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+
+    .hud-box.live-box {
+      border-color: rgba(34, 197, 94, 0.45);
+      min-width: 72px;
+    }
+
+    .hud-box.live-box .h-val {
+      color: #4ade80;
+    }
+
     .logo-title {
       font-size: clamp(1.9rem, 4.8vw, 3.1rem);
       font-weight: 900;
@@ -507,50 +566,13 @@
     .status-dot.ready { background: var(--green); box-shadow: 0 0 8px var(--green); }
     .status-dot.unavail { background: var(--pink); box-shadow: 0 0 8px var(--pink); }
 
-    /* Live User Badge (top right) */
-    #live-user-badge {
-      position: fixed;
-      top: 8px;
-      right: 14px;
-      z-index: 30;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(8, 12, 30, 0.82);
-      border: 1px solid rgba(56, 232, 255, 0.32);
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
-      color: var(--text-main);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.03em;
-      pointer-events: none;
-      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
-    }
-
-    #live-user-badge .live-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #2ecc71;
-      box-shadow: 0 0 8px #2ecc71;
-      flex-shrink: 0;
-    }
-
-    #live-user-count {
-      color: var(--cyan);
-      font-variant-numeric: tabular-nums;
-    }
-
     /* Gameplay HUD */
     #hud {
       position: fixed;
       inset: 0;
       z-index: 10;
       pointer-events: none;
-      padding: 34px 18px 14px;
+      padding: 14px 18px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
@@ -1110,10 +1132,6 @@
   <div id="boost-vignette"></div>
   <div id="event-callout"></div>
   <div id="toast"></div>
-  <div id="live-user-badge" aria-live="polite" title="Active open sessions">
-    <span class="live-dot"></span>
-    <span>Live User: <span id="live-user-count">1</span></span>
-  </div>
 
   <!-- GAMEPLAY HUD -->
   <div id="hud" class="hidden">
@@ -1163,6 +1181,10 @@
           <div class="h-label">Est. Kcal*</div>
           <div class="h-val" id="hud-kcal">0.0</div>
         </div>
+        <div class="hud-box live-box" id="hud-live-box" title="Live visitors on this page">
+          <div class="h-label" style="display:flex;align-items:center;gap:5px;"><span class="live-dot" style="width:6px;height:6px;"></span> Live</div>
+          <div class="h-val" id="hud-live-count">1</div>
+        </div>
         <div class="hud-actions">
           <button class="hud-icon-btn" id="btn-hud-mute" title="Toggle Audio">🔊</button>
           <button class="hud-icon-btn" id="btn-hud-pause" title="Pause (Esc / P)">⏸ Pause</button>
@@ -1195,6 +1217,12 @@
 
   <!-- HOME SCREEN -->
   <div id="screen-home" class="screen">
+    <div class="live-pill" id="home-live-pill" title="Live visitors &amp; active players on this page">
+      <span class="live-dot"></span>
+      <span id="home-live-count">1</span> Live
+      <span style="opacity:0.45;">•</span>
+      <span id="home-playing-count">0</span> Playing
+    </div>
     <div class="panel">
       <div class="logo-wrap">
         <div class="logo-badge">⚡ Meta Quest 3 VR • AR Passthrough • Desktop</div>
@@ -1638,6 +1666,305 @@
       }
 
       let store = loadData();
+
+      /* =====================================================================
+         1B. LIVE VISITOR & PLAYER COUNTER (Global REST / Firebase + Local Multi-Tab)
+         ===================================================================== */
+      const LIVE_COUNTER_CONFIG = {
+        // 'auto' uses Firebase if firebaseDatabaseURL is set, else endpointUrl if set,
+        // and automatically falls back to real-time local multi-tab tracking.
+        provider: 'auto',
+        // Option A (Zero-server global counter): Paste your Firebase Realtime Database URL
+        // e.g. 'https://your-project-id-default-rtdb.firebaseio.com'
+        firebaseDatabaseURL: '',
+        // Option B (Self-hosted PHP/Node heartbeat endpoint on your domain):
+        // e.g. 'https://neon-runner.omkarkadam.in/api/live-visitors.php'
+        // Expected JSON response: { "live": 12, "playing": 5 }
+        endpointUrl: '',
+        heartbeatMs: 8000,
+        staleTtlMs: 25000,
+        storageKey: 'neon_runner_live_visitors_v1',
+        channelName: 'neon_runner_live_presence_v1'
+      };
+
+      class LiveVisitorCounter {
+        constructor(config) {
+          this.cfg = config;
+          this.visitorId = this._createVisitorId();
+          this.status = 'browsing'; // 'browsing' | 'playing'
+          this.liveCount = 1;
+          this.playingCount = 0;
+          this.activeMode = 'local';
+          this.heartbeatTimer = null;
+          this.channel = null;
+          this.peers = new Map();
+          this.destroyed = false;
+        }
+
+        _createVisitorId() {
+          try {
+            if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+              return 'v_' + window.crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+            }
+          } catch (e) {}
+          return 'v_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        }
+
+        _resolveProvider() {
+          const { provider, firebaseDatabaseURL, endpointUrl } = this.cfg;
+          if (provider === 'firebase' || (provider === 'auto' && firebaseDatabaseURL)) {
+            if (firebaseDatabaseURL && firebaseDatabaseURL.startsWith('https://')) return 'firebase';
+          }
+          if (provider === 'endpoint' || (provider === 'auto' && endpointUrl)) {
+            if (endpointUrl && endpointUrl.startsWith('https://')) return 'endpoint';
+          }
+          return 'local';
+        }
+
+        start() {
+          this.activeMode = this._resolveProvider();
+          this._setupLocalChannel();
+          this._heartbeat();
+          if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+          this.heartbeatTimer = setInterval(() => this._heartbeat(), this.cfg.heartbeatMs);
+
+          this._onVisibility = () => {
+            if (document.visibilityState === 'visible') this._heartbeat();
+          };
+          this._onStorage = (e) => {
+            if (e.key === this.cfg.storageKey && this.activeMode === 'local') {
+              this._syncLocalStore();
+            }
+          };
+          this._onLeave = () => this.leave();
+
+          document.addEventListener('visibilitychange', this._onVisibility);
+          window.addEventListener('storage', this._onStorage);
+          window.addEventListener('pagehide', this._onLeave);
+          window.addEventListener('beforeunload', this._onLeave);
+        }
+
+        setStatus(nextStatus) {
+          const normalized = nextStatus === 'playing' ? 'playing' : 'browsing';
+          if (this.status === normalized) return;
+          this.status = normalized;
+          this._heartbeat();
+        }
+
+        _setupLocalChannel() {
+          if (typeof BroadcastChannel !== 'undefined') {
+            try {
+              this.channel = new BroadcastChannel(this.cfg.channelName);
+              this.channel.onmessage = (evt) => {
+                const msg = evt.data;
+                if (!msg || !msg.id || msg.id === this.visitorId) return;
+                if (msg.type === 'leave') {
+                  this.peers.delete(msg.id);
+                } else {
+                  this.peers.set(msg.id, { status: msg.status || 'browsing', ts: Date.now() });
+                }
+                if (this.activeMode === 'local') {
+                  this._recomputeLocal();
+                }
+              };
+            } catch (e) {
+              this.channel = null;
+            }
+          }
+        }
+
+        _heartbeat() {
+          if (this.destroyed) return;
+          const now = Date.now();
+          this.peers.set(this.visitorId, { status: this.status, ts: now });
+
+          if (this.activeMode === 'firebase') {
+            this._heartbeatFirebase(now).catch(() => {
+              this.activeMode = 'local';
+              this._syncLocalStore();
+            });
+          } else if (this.activeMode === 'endpoint') {
+            this._heartbeatEndpoint().catch(() => {
+              this.activeMode = 'local';
+              this._syncLocalStore();
+            });
+          } else {
+            this._syncLocalStore();
+          }
+        }
+
+        async _heartbeatFirebase(now) {
+          const base = this.cfg.firebaseDatabaseURL.replace(/\/+$/, '');
+          const nodeUrl = `${base}/live_visitors/${encodeURIComponent(this.visitorId)}.json`;
+          const allUrl = `${base}/live_visitors.json`;
+
+          const putRes = await fetch(nodeUrl, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: this.status, ts: now })
+          });
+          if (!putRes.ok) throw new Error('Firebase write failed');
+
+          const getRes = await fetch(allUrl, { method: 'GET' });
+          if (!getRes.ok) throw new Error('Firebase read failed');
+          const data = await getRes.json();
+
+          let live = 0;
+          let playing = 0;
+          if (data && typeof data === 'object') {
+            for (const [id, entry] of Object.entries(data)) {
+              if (!entry || typeof entry.ts !== 'number') continue;
+              if (now - entry.ts <= this.cfg.staleTtlMs) {
+                live++;
+                if (entry.status === 'playing') playing++;
+              } else if (id !== this.visitorId && now - entry.ts > this.cfg.staleTtlMs * 3) {
+                fetch(`${base}/live_visitors/${encodeURIComponent(id)}.json`, { method: 'DELETE' }).catch(() => {});
+              }
+            }
+          }
+          this._applyCounts(Math.max(1, live), playing);
+        }
+
+        async _heartbeatEndpoint() {
+          const res = await fetch(this.cfg.endpointUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'heartbeat',
+              visitorId: this.visitorId,
+              status: this.status,
+              page: window.location.pathname || '/'
+            })
+          });
+          if (!res.ok) throw new Error('Endpoint heartbeat failed');
+          const data = await res.json();
+          const live = Math.max(1, Number(data && data.live) || 1);
+          const playing = Math.max(0, Number(data && data.playing) || (this.status === 'playing' ? 1 : 0));
+          this._applyCounts(live, playing);
+        }
+
+        _syncLocalStore() {
+          const now = Date.now();
+          let records = {};
+          try {
+            const raw = localStorage.getItem(this.cfg.storageKey);
+            if (raw) records = JSON.parse(raw) || {};
+          } catch (e) {
+            records = {};
+          }
+
+          records[this.visitorId] = { status: this.status, ts: now };
+          for (const [id, info] of this.peers.entries()) {
+            if (now - info.ts <= this.cfg.staleTtlMs) {
+              if (!records[id] || info.ts > records[id].ts) records[id] = info;
+            }
+          }
+
+          const cleaned = {};
+          for (const [id, info] of Object.entries(records)) {
+            if (info && typeof info.ts === 'number' && now - info.ts <= this.cfg.staleTtlMs) {
+              cleaned[id] = info;
+              this.peers.set(id, info);
+            } else {
+              this.peers.delete(id);
+            }
+          }
+
+          try {
+            localStorage.setItem(this.cfg.storageKey, JSON.stringify(cleaned));
+          } catch (e) {}
+
+          if (this.channel) {
+            try {
+              this.channel.postMessage({ type: 'heartbeat', id: this.visitorId, status: this.status });
+            } catch (e) {}
+          }
+
+          this._recomputeLocal();
+        }
+
+        _recomputeLocal() {
+          const now = Date.now();
+          let live = 0;
+          let playing = 0;
+          for (const [id, info] of this.peers.entries()) {
+            if (now - info.ts <= this.cfg.staleTtlMs) {
+              live++;
+              if (info.status === 'playing') playing++;
+            } else {
+              this.peers.delete(id);
+            }
+          }
+          this._applyCounts(Math.max(1, live), playing);
+        }
+
+        _applyCounts(live, playing) {
+          this.liveCount = live;
+          this.playingCount = Math.min(live, playing);
+          const homeLiveEl = document.getElementById('home-live-count');
+          const homePlayEl = document.getElementById('home-playing-count');
+          const hudLiveEl = document.getElementById('hud-live-count');
+          const homePill = document.getElementById('home-live-pill');
+          const hudBox = document.getElementById('hud-live-box');
+
+          if (homeLiveEl) homeLiveEl.textContent = this.liveCount.toLocaleString();
+          if (homePlayEl) homePlayEl.textContent = this.playingCount.toLocaleString();
+          if (hudLiveEl) hudLiveEl.textContent = this.liveCount.toLocaleString();
+
+          const modeDesc = this.activeMode === 'firebase'
+            ? 'Global Firebase Realtime sync'
+            : this.activeMode === 'endpoint'
+              ? 'Global server presence sync'
+              : 'Live browser session sync';
+          const tip = `${this.liveCount} live on page (${this.playingCount} playing) • ${modeDesc}`;
+          if (homePill) homePill.title = tip;
+          if (hudBox) hudBox.title = tip;
+        }
+
+        leave() {
+          if (this.destroyed) return;
+          this.destroyed = true;
+          if (this.heartbeatTimer) {
+            clearInterval(this.heartbeatTimer);
+            this.heartbeatTimer = null;
+          }
+
+          if (this.activeMode === 'firebase' && this.cfg.firebaseDatabaseURL) {
+            const base = this.cfg.firebaseDatabaseURL.replace(/\/+$/, '');
+            const url = `${base}/live_visitors/${encodeURIComponent(this.visitorId)}.json`;
+            try {
+              fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {});
+            } catch (e) {}
+          } else if (this.activeMode === 'endpoint' && this.cfg.endpointUrl) {
+            const payload = JSON.stringify({ action: 'leave', visitorId: this.visitorId });
+            try {
+              if (navigator.sendBeacon) {
+                navigator.sendBeacon(this.cfg.endpointUrl, new Blob([payload], { type: 'application/json' }));
+              } else {
+                fetch(this.cfg.endpointUrl, { method: 'POST', body: payload, keepalive: true }).catch(() => {});
+              }
+            } catch (e) {}
+          }
+
+          try {
+            const raw = localStorage.getItem(this.cfg.storageKey);
+            if (raw) {
+              const records = JSON.parse(raw) || {};
+              delete records[this.visitorId];
+              localStorage.setItem(this.cfg.storageKey, JSON.stringify(records));
+            }
+          } catch (e) {}
+
+          if (this.channel) {
+            try {
+              this.channel.postMessage({ type: 'leave', id: this.visitorId });
+              this.channel.close();
+            } catch (e) {}
+          }
+        }
+      }
+
+      const liveCounter = new LiveVisitorCounter(LIVE_COUNTER_CONFIG);
 
       /* =====================================================================
          2. PROCEDURAL CYBERPUNK AUDIO ENGINE (Web Audio API)
@@ -2155,7 +2482,7 @@
         ctx.fillText(`DIST: ${Math.floor(state.distance)}m   SPD: ${Math.round(state.speed * 1.8)} km/h`, 22, 126);
 
         ctx.fillStyle = '#ffd700';
-        ctx.fillText(`GOLD: ${state.coins}   KCAL*: ${state.estCalories.toFixed(1)}`, 22, 164);
+        ctx.fillText(`GOLD: ${state.coins}   KCAL*: ${state.estCalories.toFixed(1)}   LIVE: ${liveCounter.liveCount}`, 22, 164);
 
         const modeTag = state.inAR ? 'AR PASSTHROUGH' : 'VR MODE';
         ctx.fillStyle = state.sprintActive ? '#00e676' : '#9eb0d4';
@@ -3076,6 +3403,7 @@
         const cfg = INTENSITY_CONFIG[store.intensity];
 
         state.mode = 'playing';
+        liveCounter.setStatus('playing');
         state.health = state.maxHealth;
         state.lane = 1;
         state.playerX = 0;
@@ -3112,6 +3440,7 @@
       function pauseGame() {
         if (state.mode !== 'playing') return;
         state.mode = 'paused';
+        liveCounter.setStatus('browsing');
         audio.stopMusic();
         audio.playSfx('click');
         document.getElementById('pause-health').textContent = `${state.health}%`;
@@ -3124,6 +3453,7 @@
       function resumeGame() {
         if (state.mode !== 'paused') return;
         state.mode = 'playing';
+        liveCounter.setStatus('playing');
         audio.startMusic();
         audio.playSfx('click');
         showScreen(null);
@@ -3131,6 +3461,7 @@
 
       function endGame(reason = 'Health reached 0% — great cardio effort!') {
         state.mode = 'gameover';
+        liveCounter.setStatus('browsing');
         audio.stopMusic();
         audio.playSfx('gameover');
         document.getElementById('boost-vignette').style.opacity = '0';
@@ -3816,129 +4147,12 @@
         renderer.setSize(window.innerWidth, window.innerHeight);
       });
 
-      /* =====================================================================
-         11. LIVE USER PRESENCE COUNTER
-         ===================================================================== */
-      // Optional: set a real-time backend endpoint (e.g. wss://your-server/live-users)
-      // for global cross-device counts. Without a backend URL, tracks active open tabs
-      // in this browser via BroadcastChannel + localStorage heartbeat.
-      const LIVE_USER_WS_URL = '';
-
-      function initLiveUserCounter() {
-        const countEl = document.getElementById('live-user-count');
-        if (!countEl) return;
-
-        const tabId = 'u_' + Math.random().toString(36).slice(2) + '_' + Date.now().toString(36);
-        const STORAGE_TABS_KEY = 'neon_runner_live_tabs_v1';
-        const TTL_MS = 10000;
-        const HEARTBEAT_MS = 3500;
-        let channel = null;
-
-        function setDisplayCount(n) {
-          countEl.textContent = String(Math.max(1, Number(n) || 1));
-        }
-
-        function readTabs() {
-          try {
-            const raw = localStorage.getItem(STORAGE_TABS_KEY);
-            const parsed = raw ? JSON.parse(raw) : {};
-            return (parsed && typeof parsed === 'object') ? parsed : {};
-          } catch (e) {
-            return {};
-          }
-        }
-
-        function writeTabs(tabs) {
-          try {
-            localStorage.setItem(STORAGE_TABS_KEY, JSON.stringify(tabs));
-          } catch (e) {
-            // Ignore storage restrictions
-          }
-        }
-
-        function syncLocalTabs(removeSelf = false) {
-          const now = Date.now();
-          const tabs = readTabs();
-          const active = {};
-          for (const [id, ts] of Object.entries(tabs)) {
-            if (typeof ts === 'number' && now - ts < TTL_MS) {
-              active[id] = ts;
-            }
-          }
-          if (removeSelf) {
-            delete active[tabId];
-          } else {
-            active[tabId] = now;
-          }
-          writeTabs(active);
-          if (!removeSelf) {
-            setDisplayCount(Object.keys(active).length || 1);
-          }
-        }
-
-        if (LIVE_USER_WS_URL && typeof WebSocket !== 'undefined') {
-          try {
-            const ws = new WebSocket(LIVE_USER_WS_URL);
-            ws.addEventListener('message', (ev) => {
-              try {
-                const data = JSON.parse(ev.data);
-                if (typeof data.count === 'number') setDisplayCount(data.count);
-              } catch (e) {
-                const num = parseInt(ev.data, 10);
-                if (!isNaN(num)) setDisplayCount(num);
-              }
-            });
-            ws.addEventListener('error', () => syncLocalTabs(false));
-          } catch (e) {
-            syncLocalTabs(false);
-          }
-        }
-
-        if (typeof BroadcastChannel !== 'undefined') {
-          try {
-            channel = new BroadcastChannel('neon_runner_live_users');
-            channel.addEventListener('message', () => syncLocalTabs(false));
-          } catch (e) {
-            channel = null;
-          }
-        }
-
-        syncLocalTabs(false);
-        if (channel) {
-          try { channel.postMessage({ type: 'join', tabId }); } catch (e) {}
-        }
-
-        const hbTimer = setInterval(() => {
-          syncLocalTabs(false);
-        }, HEARTBEAT_MS);
-
-        window.addEventListener('storage', (e) => {
-          if (e.key === STORAGE_TABS_KEY) {
-            syncLocalTabs(false);
-          }
-        });
-
-        const cleanup = () => {
-          clearInterval(hbTimer);
-          syncLocalTabs(true);
-          if (channel) {
-            try {
-              channel.postMessage({ type: 'leave', tabId });
-              channel.close();
-            } catch (e) {}
-          }
-        };
-
-        window.addEventListener('pagehide', cleanup);
-        window.addEventListener('beforeunload', cleanup);
-      }
-
       // Boot
       window.addEventListener('load', () => {
         refreshHomeStats();
         syncSettingsUI();
         checkWebXRSupport();
-        initLiveUserCounter();
+        liveCounter.start();
         renderer.setAnimationLoop(animate);
       });
     })();
